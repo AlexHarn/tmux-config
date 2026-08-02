@@ -128,7 +128,7 @@ So `~/.tmux.conf` overrides default key bindings for many actions, to make them 
 | `<prefix> 3` | Triple column layout (see [Ultrawide](#ultrawide-layout-system)) |
 | `<prefix> u` | Toggle ultrawide mode on/off |
 | `<prefix> t` | Rearrange into agent team layout (see [Agent team layout](#agent-team-layout)) |
-| `<prefix> y` | Restore standard triple layout, kill agent panes |
+| `<prefix> y` | Restore standard triple layout, kill agent panes; also converts a lone full-screen pane into a triple layout |
 | `<prefix> =` | Rebalance all panes (tiled fallback) |
 | `<prefix> C-u` | Merge current session with another |
 | `<prefix> d` | Detach from session |
@@ -304,6 +304,12 @@ Press `<prefix> 3` or open a new window (`C-t`) in ultrawide mode to get a three
 - **On** (default): New windows auto-triple. `<prefix> 3` creates a triple layout.
 - **Off** (laptop mode): New windows open full-width. `<prefix> 3` does a standard 50/50 horizontal split.
 
+### Retrofitting a full-screen pane
+
+`<prefix> 3` expects a fresh window. For a window you have already been working in that ended up as a single full-screen pane, press `<prefix> y`: it adopts the current pane as the center, keeping its shell and scrollback, and builds the two side panes around it. The result matches what `<prefix> 3` would have produced.
+
+This is the same key that restores the layout after an agent team session, so `<prefix> y` is the general "put this window back into triple layout" key. It applies whenever exactly one pane is present and nothing is tagged yet. With several untagged panes it leaves the window alone and says so, which keeps it from destroying panes it knows nothing about.
+
 ### Smart fallback
 
 If the terminal is narrower than the configured center width, triple layout gracefully falls back to equal splits or stays single-pane.
@@ -351,6 +357,8 @@ This is triggered from `select_pane.sh`, which avoids conflicts with Claude Code
 ### Restoring
 
 Press `<prefix> y` to kill all agent panes, move spacers back to their original side positions, and restore the standard triple layout with correct accent colors.
+
+On a window with a single untagged pane, `<prefix> y` adopts that pane as the center and builds fresh side panes around it. See [Retrofitting a full-screen pane](#retrofitting-a-full-screen-pane).
 
 ### Configuration
 

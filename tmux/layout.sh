@@ -291,11 +291,17 @@ cmd_team() {
 #
 # Restores standard ultrawide triple layout. Kills remaining agent
 # panes, moves spacers back to side columns.
+#
+# Doubles as a retrofit: on a plain full-screen pane (nothing tagged,
+# no spacers) the single pane is adopted as the center and the spacers
+# are built around it, so a window that was never tripled can be
+# converted to the ultrawide layout after the fact.
 
 cmd_team_restore() {
     local center=""
     local -a spacers=()
     local -a others=()
+    local created=""
 
     while IFS= read -r pane; do
         if [ "$(get_pane_option "$pane" @is_center)" = "1" ]; then
@@ -308,8 +314,18 @@ cmd_team_restore() {
     done < <(tmux list-panes -F '#{pane_id}')
 
     if [ -z "$center" ]; then
-        tmux display-message "No tagged center pane found"
-        return
+        # Single untagged pane: adopt it as the center and fall through
+        # to the rebuild below, which creates fresh spacers. Clearing
+        # `others` keeps it out of the agent-kill loop.
+        if [ "${#others[@]}" -eq 1 ] && [ "${#spacers[@]}" -eq 0 ]; then
+            center="${others[0]}"
+            others=()
+            tag_center "$center"
+            created=1
+        else
+            tmux display-message "No tagged center pane found: start from a single pane"
+            return
+        fi
     fi
 
     # Kill leftover non-tagged panes (agents)
@@ -327,6 +343,16 @@ cmd_team_restore() {
     total_width=$(tmux display-message -p '#{window_width}')
     cw=$(center_width)
     sw=$(( (total_width - cw) / 2 ))
+
+    # Narrower than the configured center width: fall back to equal
+    # thirds so the splits below still get a usable width.
+    if [ "$sw" -lt 1 ]; then
+        sw=$(( total_width / 3 ))
+    fi
+    if [ "$sw" -lt 1 ]; then
+        tmux display-message "Window too narrow for triple layout"
+        return
+    fi
 
     if [ "${#spacers[@]}" -ge 2 ]; then
         tmux join-pane -h -t "$center" -s "${spacers[0]}" -l "$sw"
@@ -362,7 +388,11 @@ cmd_team_restore() {
     tmux setw automatic-rename off
 
     tmux select-pane -t "$center"
-    tmux display-message "Triple layout restored"
+    if [ -n "$created" ]; then
+        tmux display-message "Triple layout created"
+    else
+        tmux display-message "Triple layout restored"
+    fi
 }
 
 # =====================================================================
