@@ -12,6 +12,7 @@ Table of contents
 1. [General settings](#general-settings)
 1. [Key bindings](#key-bindings)
 1. [Status line](#status-line)
+1. [Claude Code usage widget](#claude-code-usage-widget)
 1. [Nested tmux sessions](#nested-tmux-sessions)
 1. [Session save/restore](#session-saverestore)
 1. [Ultrawide layout system](#ultrawide-layout-system)
@@ -27,6 +28,7 @@ Features
 - independent toggle keys: `C-f` for L1 ↔ inner, `C-g` for L2 ↔ L3
 - ultrawide monitor layout system with auto-tripling new windows
 - agent team layout for Claude Code (or similar multi-agent tools) with auto-focus resizing
+- Claude Code quota widget in the status line (session, weekly, and today's burn with pacing colors)
 - local vs remote vs compute node specific session configuration
 - scroll and copy mode improvements
 - integration with system clipboard (works for local, remote, and nested session scenarios)
@@ -43,10 +45,11 @@ Features
 **Status line widgets**:
 
 - level indicator (L1/L2/L3) and ultrawide mode indicator (UW)
+- Claude Code usage: 5-hour session, 7-day weekly, and today's weekly burn (see [Claude Code usage widget](#claude-code-usage-widget))
 - CPU, memory usage, system load average metrics
 - username and hostname, current date time
 - battery information in status line
-- color-coded SLURM remaining time on compute nodes (L3): green > 3.5 days, yellow 1--3.5 days, red < 1 day
+- color-coded SLURM remaining time on compute nodes (L3): green above 3.5 days, yellow from 1 to 3.5 days, red below 1 day
 - visual indicator when you press `prefix`
 - visual indicator when you're in `Copy` mode
 - visual indicator when pane is zoomed
@@ -81,7 +84,7 @@ $ tmux new
 
 General settings
 ----------------
-Windows and pane indexing starts from `1` rather than `0`. Scrollback history limit is set to `20000`. Automatic window renaming is turned off. Aggressive resizing is on. Message line display timeout is `1.5s`. Mouse support is `on`.
+Windows and pane indexing starts from `1`. Scrollback history limit is set to `20000`. Automatic window renaming is turned off. Aggressive resizing is on. Message line display timeout is `1.5s`. Mouse support is `on`.
 
 256 color palette support is turned on, make sure that your parent terminal is configured properly. See [here](https://unix.stackexchange.com/questions/1045/getting-256-colors-to-work-in-tmux) and [there](https://github.com/tmux/tmux/wiki/FAQ)
 
@@ -149,16 +152,62 @@ The status line is kept dense and informative.
 - keys off indicator `OFF` (when nesting toggle is active)
 - zoom indicator `[Z]`
 - ultrawide mode indicator `UW`
+- Claude Code usage `Claude: S 12% W 47% Δ 9%` (see [Claude Code usage widget](#claude-code-usage-widget))
 - CPU, memory usage, system load average (via [tmux-plugin-sysstat](https://github.com/samoshkin/tmux-plugin-sysstat))
 - username and hostname
 - date and time, battery (L1 only)
 - online/offline indicator
 
-On L3 (compute node), a color-coded remaining SLURM job time widget replaces date/time and battery. The color indicates urgency: green (> 3.5 days), yellow (1--3.5 days), red (< 1 day).
+On L3 (compute node), a color-coded remaining SLURM job time widget replaces date/time and battery. The color indicates urgency: green above 3.5 days, yellow from 1 to 3.5 days, red below 1 day.
 
 Window tabs use Powerline arrow glyphs, so you need to install a Powerline-enabled font. See [Powerline docs](https://powerline.readthedocs.io/en/latest/installation.html#fonts-installation) for instructions and here is the [collection of patched fonts for powerline users](https://github.com/powerline/fonts).
 
 You might want to hide status bar using `<prefix> C-s` keybinding.
+
+
+Claude Code usage widget
+------------------------
+
+`tmux/claude_usage.sh` shows live [Claude Code](https://claude.com/claude-code) quota consumption in the status line, so you can see how much runway is left without breaking flow to run `/usage`:
+
+```
+Claude: S 12% W 47% Δ 9%
+```
+
+| Field | Meaning |
+|-------|---------|
+| `S` | 5-hour session window utilization |
+| `W` | 7-day (weekly) window utilization |
+| `Δ` | share of the weekly quota burned *today*, where the day starts at 05:00 local time |
+
+`S` and `W` are colored by absolute level: green below 50%, yellow from 50 to 79%, red at 80% and above.
+
+### Pacing (the Δ field)
+
+`Δ` tracks how fast the weekly quota is going. Its color compares today's *projected* full-day burn, a linear extrapolation of the burn so far over a working day running from 05:00 to midnight, against the sustainable daily share: the weekly percentage remaining at the start of the day, spread evenly over the days left until the weekly reset.
+
+- **green**: projected burn sits at or under the sustainable share
+- **yellow**: up to 15% over
+- **red**: beyond that, meaning the week runs dry early at this pace
+
+Because it is a projection, `Δ` reads pessimistically early in the day and settles as hours accumulate (elapsed time is clamped to a 2 hour minimum, so a single burst right after the 05:00 cutoff stays within a reasonable projection).
+
+Burn is computed from a rolling sample history in `~/.cache/tmux-claude-usage/`. A weekly reset shows up as a sharp drop in utilization and restarts the accumulator; a changed `resets_at` restarts it as well, so switching between accounts begins a fresh window with its own quota.
+
+### How it refreshes
+
+The script queries the same OAuth endpoint as Claude Code's `/usage` command, reusing the credentials at `~/.claude/.credentials.json`. It runs as a background daemon (started from `tmux.conf` and re-ensured on `client-attached`, kept a singleton via `flock`) that refreshes every 60 seconds and writes the result into the `@claude_usage` user option, then forces attached clients to redraw.
+
+The user option is what the status line reads. tmux caches `#()` command output and re-runs it only on its own `status-interval` timer, which stalls while L1 is disabled or keys are passed through to a nested session. A user option is re-expanded on every redraw, so the widget keeps updating even when buried under a nested session.
+
+A dim trailing `~` means the value is stale (older than 30 minutes). In practice the OAuth token expired while Claude Code was idle. Token refresh is left to Claude Code: the refresh token is single-use, and rotating it from here races Claude Code and risks logging you out. The marker clears on its own once Claude Code refreshes the token and a query succeeds.
+
+### Requirements
+
+- Claude Code installed and logged in (`~/.claude/.credentials.json` present); the widget shows `Claude: --` until then
+- `python3`, `curl`, and `flock` on `PATH`
+
+The refresh interval stays at 60 seconds or above, since the endpoint rate-limits aggressive callers.
 
 
 Nested tmux sessions
@@ -182,9 +231,9 @@ Two independent toggle keys control which level is active:
 
 | From | To L1 | To L2 | To L3 |
 |------|-------|-------|-------|
-| L1 | --- | `C-f` | `C-f`, `C-g` |
-| L2 | `C-f` | --- | `C-g` |
-| L3 | `C-g`, `C-f` | `C-g` | --- |
+| L1 | n/a | `C-f` | `C-f`, `C-g` |
+| L2 | `C-f` | n/a | `C-g` |
+| L3 | `C-g`, `C-f` | `C-g` | n/a |
 
 ### Visual differentiation
 
@@ -219,7 +268,7 @@ Levels are detected automatically:
 Session save/restore
 --------------------
 
-[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) provides manual session save and restore. Press `<prefix> F5` to snapshot the current session (windows, panes, working directories, and simple programs like `htop` and `watch`), and `<prefix> F6` to restore from the most recent snapshot. No automatic saving or restoring is configured --- it only acts when you explicitly trigger it.
+[tmux-resurrect](https://github.com/tmux-plugins/tmux-resurrect) provides manual session save and restore. Press `<prefix> F5` to snapshot the current session (windows, panes, working directories, and simple programs like `htop` and `watch`), and `<prefix> F6` to restore from the most recent snapshot. Saving and restoring happen only when you trigger them.
 
 **What restores**: windows, panes, working directories, `htop`, `watch` (with original arguments), pane contents.
 
@@ -245,7 +294,7 @@ Press `<prefix> 3` or open a new window (`C-t`) in ultrawide mode to get a three
 ```
 
 - The **center pane** has a fixed width (default: 120 columns, configurable via `@center_width`).
-- **Side panes** share the remaining width equally and start with a blank (black) screen until activated by pressing any key --- friendly for OLED displays.
+- **Side panes** share the remaining width equally and start with a blank (black) screen until activated by pressing any key, which is friendly for OLED displays.
 - The center pane is automatically focused.
 
 ### Ultrawide mode toggle
@@ -297,7 +346,7 @@ When navigating between panes with `C-h/j/k/l`:
 - **Term pane focused**: expands horizontally (other term pane shrinks to ~4 cols), row grows to 50%.
 - **Lead focused**: all panes reset to default sizes (agents equalize, term row shrinks to 25%).
 
-This is triggered from `select_pane.sh` (not a tmux hook) to avoid conflicts with Claude Code's own pane management.
+This is triggered from `select_pane.sh`, which avoids conflicts with Claude Code's own pane management.
 
 ### Restoring
 
@@ -312,7 +361,7 @@ Press `<prefix> y` to kill all agent panes, move spacers back to their original 
 
 ### Important notes
 
-- **No tmux hooks**: `after-split-window` and `pane-focus-in` hooks conflict with Claude Code's tmux management. The team layout is invoked manually.
+- **Manual invocation**: `after-split-window` and `pane-focus-in` hooks conflict with Claude Code's tmux management, so the team layout is rearranged by hand.
 - The workflow is: let agents spawn → wait for them to settle → `<prefix> t` to rearrange → work → `<prefix> y` to restore.
 
 
