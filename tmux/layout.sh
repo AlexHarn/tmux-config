@@ -147,6 +147,85 @@ cmd_auto() {
 }
 
 # =====================================================================
+# ===  Solo layout (lead + one agent)                               ===
+# =====================================================================
+#
+# A single agent leaves the side columns free, so keep the standard
+# triple layout and split the center column vertically instead:
+#
+#   ┌─────────┬─────────────┬─────────┐
+#   │         │    agent    │         │
+#   │ spacer  ├─────────────┤ spacer  │
+#   │         │    lead     │         │
+#   └─────────┴─────────────┴─────────┘
+
+# Center column share given to the agent, as a percentage.
+solo_split() {
+    local s
+    s=$(get_option @team_solo_split)
+    echo "${s:-50}"
+}
+
+layout_solo() {
+    local center="$1" agent="$2"
+    shift 2
+    local -a spacers=("$@")
+    local pane
+
+    # Break everything out so the center pane is alone, then rebuild
+    # around it. Pane IDs survive break-pane/join-pane.
+    for pane in "$agent" "${spacers[@]}"; do
+        tmux break-pane -d -s "$pane"
+    done
+
+    local total_width cw sw
+    total_width=$(tmux display-message -p '#{window_width}')
+    cw=$(center_width)
+    sw=$(( (total_width - cw) / 2 ))
+    if [ "$sw" -lt 1 ]; then
+        sw=$(( total_width / 3 ))
+    fi
+
+    if [ "$sw" -lt 1 ]; then
+        # Too narrow for side columns; tile everything.
+        for pane in "$agent" "${spacers[@]}"; do
+            tmux join-pane -v -t "$center" -s "$pane"
+        done
+        tmux select-layout tiled
+        tmux select-pane -t "$center"
+        return
+    fi
+
+    # Side columns first, so the center keeps its configured width.
+    if [ "${#spacers[@]}" -ge 2 ]; then
+        tmux join-pane -h -t "$center" -s "${spacers[0]}" -l "$sw"
+        tmux join-pane -hb -t "$center" -s "${spacers[1]}" -l "$sw"
+        local i
+        for i in $(seq 2 $(( ${#spacers[@]} - 1 ))); do
+            tmux join-pane -v -t "${spacers[0]}" -s "${spacers[$i]}"
+        done
+    elif [ "${#spacers[@]}" -eq 1 ]; then
+        tmux join-pane -h -t "$center" -s "${spacers[0]}" -l "$sw"
+        tmux split-window -h -b -c "#{pane_current_path}" -l "$sw" -t "$center" "$SIDE_PANE_CMD"
+        tag_spacer "$(tmux display-message -p '#{pane_id}')"
+    else
+        tmux split-window -h -c "#{pane_current_path}" -l "$sw" -t "$center" "$SIDE_PANE_CMD"
+        tag_spacer "$(tmux display-message -p '#{pane_id}')"
+        tmux split-window -h -b -c "#{pane_current_path}" -l "$sw" -t "$center" "$SIDE_PANE_CMD"
+        tag_spacer "$(tmux display-message -p '#{pane_id}')"
+    fi
+
+    # Agent above the lead, inside the center column.
+    tmux join-pane -vb -t "$center" -s "$agent" -l "$(solo_split)%"
+
+    tmux set-option -w @team_mode 1
+    tmux set-option -w @team_solo 1
+    tmux set-option -w @team_lead "$center"
+
+    tmux select-pane -t "$center"
+}
+
+# =====================================================================
 # ===  Auto-layout                                                  ===
 # =====================================================================
 #
@@ -180,8 +259,15 @@ cmd_auto_layout() {
 
     local n=${#others[@]}
 
+    # Exactly one agent: stack it with the lead in the center column and
+    # keep the spacers on the sides.
+    if [ "$n" -eq 1 ]; then
+        layout_solo "$center" "${others[0]}" "${spacers[@]}"
+        return
+    fi
+
     # Need at least 2 untagged panes to justify 3-column layout
-    if [ "$n" -lt 2 ]; then return; fi
+    if [ "$n" -eq 0 ]; then return; fi
 
     # --- Rebuild layout ---
 
@@ -245,6 +331,7 @@ cmd_auto_layout() {
 
     # Mark window as in team/auto-layout mode (for auto-focus)
     tmux set-option -w @team_mode 1
+    tmux set-option -wqu @team_solo
     tmux set-option -w @team_lead "$center"
 
     tmux select-pane -t "$center"
@@ -370,8 +457,9 @@ cmd_team_restore() {
     fi
 
     # Clear team mode
-    tmux set-option -wu @team_mode
-    tmux set-option -wu @team_lead
+    tmux set-option -wqu @team_mode
+    tmux set-option -wqu @team_solo
+    tmux set-option -wqu @team_lead
 
     # Reset window styles that Claude Code may have overridden.
     # Apply the accent color for the current nesting level.
@@ -430,6 +518,32 @@ cmd_auto_focus() {
 
     local window_height
     window_height=$(tmux display-message -p '#{window_height}')
+
+    # --- Solo layout: lead and agent share the center column ---
+    # Spacers are ordinary side columns here, so leave them untouched
+    # and only trade height between the agent and the lead.
+    if [ "$(get_window_option @team_solo)" = "1" ]; then
+        if [ "$(get_pane_option "$current" @is_spacer)" = "1" ]; then return; fi
+
+        local solo_agent=""
+        while IFS= read -r pane; do
+            if [ "$(get_pane_option "$pane" @is_center)" = "1" ]; then continue; fi
+            if [ "$(get_pane_option "$pane" @is_spacer)" = "1" ]; then continue; fi
+            solo_agent="$pane"
+            break
+        done < <(tmux list-panes -F '#{pane_id}')
+        if [ -z "$solo_agent" ]; then return; fi
+
+        local solo_pct
+        if [ "$(get_pane_option "$current" @is_center)" = "1" ]; then
+            solo_pct=$(solo_split)   # lead focused: back to the default split
+        else
+            solo_pct=60              # agent focused: give it the larger share
+        fi
+        tmux resize-pane -t "$solo_agent" -y \
+            "$(( window_height * solo_pct / 100 ))" 2>/dev/null || true
+        return
+    fi
 
     # --- Spacer focused: expand it, shrink the other spacer ---
     if [ "$(get_pane_option "$current" @is_spacer)" = "1" ]; then

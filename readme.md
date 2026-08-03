@@ -344,6 +344,26 @@ Press `<prefix> t` after all agents have spawned to rearrange into a 3-column la
 - **Agents** are distributed evenly across left and right columns.
 - Accent colors are restored (Claude Code overrides them).
 
+### Solo layout (lead plus one agent)
+
+`<prefix> t` counts the agents and picks the layout for you. With exactly one agent, a single tall side column would waste most of its height, so the agent moves into the center column and shares it with the lead:
+
+```
+┌─────────┬─────────────┬─────────┐
+│         │    agent    │         │
+│  term   ├─────────────┤  term   │
+│         │             │         │
+│         │    lead     │         │
+│         │  (120 cols) │         │
+│         │             │         │
+└─────────┴─────────────┴─────────┘
+```
+
+- The **agent** sits above the lead, taking 50% of the center column height by default (`@team_solo_split`).
+- The **term** panes stay in the side columns at full height, matching the standard triple layout.
+
+Everything else works the same: `<prefix> y` restores, and the layout switches back to side columns on its own once a second agent appears and you press `<prefix> t` again.
+
 ### Auto-focus
 
 When navigating between panes with `C-h/j/k/l`:
@@ -351,6 +371,8 @@ When navigating between panes with `C-h/j/k/l`:
 - **Agent pane focused**: expands vertically to 60% of its column, siblings shrink.
 - **Term pane focused**: expands horizontally (other term pane shrinks to ~4 cols), row grows to 50%.
 - **Lead focused**: all panes reset to default sizes (agents equalize, term row shrinks to 25%).
+
+In the solo layout the term panes are ordinary side columns, so focus only trades height inside the center column: the agent grows to 60% when focused and returns to `@team_solo_split` when the lead is focused. Focusing a term pane leaves the sizes alone.
 
 This is triggered from `select_pane.sh`, which avoids conflicts with Claude Code's own pane management.
 
@@ -365,6 +387,7 @@ On a window with a single untagged pane, `<prefix> y` adopts that pane as the ce
 | Option | Default | Description |
 |--------|---------|-------------|
 | `@team_spacer_split` | `h` | Spacer arrangement: `h` = side by side, `v` = stacked |
+| `@team_solo_split` | `50` | Percentage of the center column given to the agent in the solo layout |
 | `@center_width` | `120` | Center column width (shared with triple layout) |
 
 ### Important notes
