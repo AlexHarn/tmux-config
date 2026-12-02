@@ -28,7 +28,7 @@ Features
 - independent toggle keys: `C-f` for L1 ↔ inner, `C-g` for L2 ↔ L3
 - ultrawide monitor layout system with auto-tripling new windows
 - agent team layout for Claude Code (or similar multi-agent tools) with auto-focus resizing
-- Claude Code quota widget in the status line (session, weekly, and today's burn with pacing colors)
+- Claude Code quota widget in the status line (weekly usage and today's burn with pacing colors)
 - local vs remote vs compute node specific session configuration
 - scroll and copy mode improvements
 - integration with system clipboard (works for local, remote, and nested session scenarios)
@@ -45,7 +45,7 @@ Features
 **Status line widgets**:
 
 - level indicator (L1/L2/L3) and ultrawide mode indicator (UW)
-- Claude Code usage: 5-hour session, 7-day weekly, and today's weekly burn (see [Claude Code usage widget](#claude-code-usage-widget))
+- Claude Code usage: 7-day weekly and today's weekly burn (see [Claude Code usage widget](#claude-code-usage-widget))
 - CPU, memory usage, system load average metrics
 - username and hostname, current date time
 - battery information in status line
@@ -152,7 +152,7 @@ The status line is kept dense and informative.
 - keys off indicator `OFF` (when nesting toggle is active)
 - zoom indicator `[Z]`
 - ultrawide mode indicator `UW`
-- Claude Code usage `Claude: S 12% W 47% Δ 9%` (see [Claude Code usage widget](#claude-code-usage-widget))
+- Claude Code usage `Claude: W 47% Δ 9%` (see [Claude Code usage widget](#claude-code-usage-widget))
 - CPU, memory usage, system load average (via [tmux-plugin-sysstat](https://github.com/samoshkin/tmux-plugin-sysstat))
 - username and hostname
 - date and time, battery (L1 only)
@@ -171,16 +171,15 @@ Claude Code usage widget
 `tmux/claude_usage.sh` shows live [Claude Code](https://claude.com/claude-code) quota consumption in the status line, so you can see how much runway is left without breaking flow to run `/usage`:
 
 ```
-Claude: S 12% W 47% Δ 9%
+Claude: W 47% Δ 9%
 ```
 
 | Field | Meaning |
 |-------|---------|
-| `S` | 5-hour session window utilization |
 | `W` | 7-day (weekly) window utilization |
 | `Δ` | share of the weekly quota burned *today*, where the day starts at 05:00 local time |
 
-`S` and `W` are colored by absolute level: green below 50%, yellow from 50 to 79%, red at 80% and above.
+`W` is colored by absolute level: green below 50%, yellow from 50 to 79%, red at 80% and above.
 
 ### Pacing (the Δ field)
 

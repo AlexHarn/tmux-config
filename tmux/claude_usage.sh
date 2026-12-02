@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code usage (session/weekly %) for tmux status bar.
+# Claude Code weekly usage % and today's burn for tmux status bar.
 # Queries the same OAuth endpoint as Claude Code's /usage command.
 # Non-blocking: always prints the cached value instantly; refreshes the
 # cache in a detached background job when older than TTL. flock prevents
@@ -71,11 +71,18 @@ def fmt(p, lo, hi, basis=None):
     c = 'colour076' if b < lo else 'colour220' if b <= hi else 'colour160'
     return f'#[fg={c}]{round(p)}%#[default]'
 
+# Plans now only have a weekly limit (five_hour comes back null). Read
+# seven_day, falling back to the weekly_all entry of the newer limits list.
 d = json.load(sys.stdin)
-s = d.get('five_hour') or {}
 w = d.get('seven_day') or {}
-su, wu = s.get('utilization'), w.get('utilization')
-if su is None or wu is None:
+wu = w.get('utilization')
+if wu is None:
+    for l in d.get('limits') or []:
+        if l.get('kind') == 'weekly_all':
+            wu = l.get('percent_precise', l.get('percent'))
+            w = {'utilization': wu, 'resets_at': l.get('resets_at')}
+            break
+if wu is None:
     sys.exit(1)
 
 now = int(time.time())
@@ -168,7 +175,7 @@ sustain = rem_start / days_left
 elapsed = max(now - ds, 2 * 3600)
 proj = burn * (DAY_HOURS * 3600 / elapsed) if elapsed < DAY_HOURS * 3600 else burn
 
-print(f'Claude: S {fmt(su, 50, 80)} W {fmt(wu, 50, 80)} Δ {fmt(burn, sustain, sustain * YELLOW_OVER, basis=proj)}')
+print(f'Claude: W {fmt(wu, 50, 80)} Δ {fmt(burn, sustain, sustain * YELLOW_OVER, basis=proj)}')
 ") || return 0
 
     printf '%s\n' "$line" > "$CACHE_FILE.tmp" && mv "$CACHE_FILE.tmp" "$CACHE_FILE"
